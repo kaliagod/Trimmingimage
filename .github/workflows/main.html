@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Batch Cropper (HTML+JS) - Numeric + Fine Adjust</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#151515; color:#f0f0f0; }
+    header { padding:14px 18px; border-bottom:1px solid #333; display:flex; gap:12px; align-items:center; }
+    header h1 { font-size:16px; margin:0; font-weight:600; }
+    .wrap { display:grid; grid-template-columns: 280px 1fr 360px; gap:12px; padding:12px; height: calc(100vh - 52px); box-sizing:border-box; }
+    .panel { border:1px solid #333; background:#1b1b1b; border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+    .panel .hd { padding:10px 12px; border-bottom:1px solid #333; font-weight:600; font-size:13px; }
+    .panel .bd { padding:10px 12px; overflow:auto; flex:1; }
+    .btn { background:#2a2a2a; border:1px solid #555; color:#f0f0f0; padding:8px 10px; border-radius:8px; cursor:pointer; font-size:13px; }
+    .btn:hover { background:#333; }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .small { font-size:12px; color:#cfcfcf; }
+    .list { margin:0; padding:0; list-style:none; }
+    .list li { padding:8px 10px; border:1px solid #333; border-radius:8px; margin-bottom:8px; cursor:pointer; background:#181818; }
+    .list li.active { outline:2px solid #51ffff; }
+    .kv { display:grid; grid-template-columns: 120px 1fr; gap:8px; align-items:center; }
+    input[type="text"], input[type="number"] {
+      width:100%; box-sizing:border-box; background:#222; border:1px solid #444; color:#f0f0f0;
+      padding:7px 8px; border-radius:8px;
+    }
+    input[type="number"] { appearance: textfield; }
+    select { width:100%; box-sizing:border-box; background:#222; border:1px solid #444; color:#f0f0f0; padding:7px 8px; border-radius:8px; }
+    canvas { width:100%; height:100%; display:block; background:#202020; border-radius:10px; border:1px solid #333; }
+    .canvasWrap { position:relative; height: 100%; min-height: 360px; }
+    .badge { display:inline-block; padding:2px 8px; border:1px solid #444; border-radius:999px; font-size:12px; color:#dcdcdc; }
+    .hr { height:1px; background:#333; margin:10px 0; }
+    .drop { border:1px dashed #555; border-radius:10px; padding:10px; }
+    .log { white-space:pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; color:#ddd; }
+    .hint { font-size:12px; color:#bdbdbd; line-height:1.45; }
+    .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Batch Cropper (HTML + JavaScript)</h1>
+  <span class="badge">数値入力 / マウス微調整 / Preset JSON</span>
+</header>
+
+<div class="wrap">
+  <!-- Left -->
+  <section class="panel">
+    <div class="hd">Images</div>
+    <div class="bd">
+      <div class="drop" id="dropZone">
+        <div class="row">
+          <input type="file" id="fileInput" accept="image/*" multiple />
+          <button class="btn" id="clearBtn">Clear</button>
+        </div>
+        <div class="small" style="margin-top:6px;">
+          ここに画像をドラッグ&ドロップも可（PNG/JPG/WebPなど）
+        </div>
+      </div>
+
+      <div class="hr"></div>
+      <div class="small">Loaded: <span id="countSpan">0</span></div>
+      <ul class="list" id="imgList"></ul>
+    </div>
+  </section>
+
+  <!-- Middle -->
+  <section class="panel">
+    <div class="hd">Preview (drag to create / drag edges to resize / drag inside to move)</div>
+    <div class="bd">
+      <div class="canvasWrap">
+        <canvas id="preview" tabindex="0" title="クリックしてフォーカス後、矢印キーで微調整"></canvas>
+      </div>
+      <div class="small" id="imgInfo" style="margin-top:8px;">No image selected.</div>
+      <div class="hint" style="margin-top:6px;">
+        既存矩形：内部ドラッグで移動 / 辺・角ドラッグでリサイズ<br>
+        キーボード：矢印で1px、Shift+矢印で10px移動（キャンバスをクリックしてフォーカス）
+      </div>
+    </div>
+  </section>
+
+  <!-- Right -->
+  <section class="panel">
+    <div class="hd">Preset / Numeric Adjust / Export</div>
+    <div class="bd">
+      <div class="kv">
+        <div class="small">Preset name</div>
+        <input type="text" id="presetName" value="Preset" />
+      </div>
+      <div class="kv" style="margin-top:8px;">
+        <div class="small">Preset id</div>
+        <input type="text" id="presetId" value="preset_1" />
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="small" style="font-weight:600;">Crop Rect (editable)</div>
+
+      <div class="kv" style="margin-top:8px;">
+        <div class="small">Edit mode</div>
+        <select id="editMode">
+          <option value="px" selected>Pixels (x,y,w,h)</option>
+          <option value="norm">Normalized (0..1)</option>
+        </select>
+      </div>
+
+      <div class="kv" style="margin-top:8px;">
+  <div class="small">x</div>
+  <input type="number" id="inX" step="1" />
+</div>
+<div class="kv" style="margin-top:8px;">
+  <div class="small">y</div>
+  <input type="number" id="inY" step="1" />
+</div>
+<div class="kv" style="margin-top:8px;">
+  <div class="small">w</div>
+  <input type="number" id="inW" step="1" />
+</div>
+<div class="kv" style="margin-top:8px;">
+  <div class="small">h</div>
+  <input type="number" id="inH" step="1" />
+</div>
+
+      <div class="row" style="margin-top:10px;">
+        <button class="btn" id="applyBtn">Apply</button>
+        <button class="btn" id="resetBtn">Reset (full)</button>
+      </div>
+
+      <div class="small" id="statusLine" style="margin-top:8px;">—</div>
+
+      <div class="hr"></div>
+
+      <div class="kv">
+        <div class="small">Out-of-bounds</div>
+        <select id="oobPolicy">
+          <option value="clamp" selected>clamp (shrink inside)</option>
+        </select>
+      </div>
+      <div class="small" style="margin-top:6px;">
+        ※MVPは clamp のみ（pad/skipは拡張で追加可）
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="row">
+        <button class="btn" id="savePresetBtn">Save Preset JSON</button>
+        <button class="btn" id="loadPresetBtn">Load Preset JSON</button>
+        <input type="file" id="presetFileInput" accept="application/json" style="display:none;" />
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="kv">
+        <div class="small">Suffix</div>
+        <input type="text" id="suffix" value="_crop" />
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn" id="exportZipBtn">Export ZIP</button>
+      </div>
+
+      <div class="hr"></div>
+      <div class="small" style="font-weight:600;">Log</div>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+</div>
+
+<!-- JSZip (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+(() => {
+  // ---------- State ----------
+  /** @type {{file: File, name: string, url: string, img: HTMLImageElement, w:number, h:number}[]} */
+  let images = [];
+  let activeIndex = -1;
+
+  // Selection stored as:
+  /** @type {{x:number, y:number, w:number, h:number} | null} */
+  let selPx = null;     // pixels relative to active image
+  /** @type {{x:number, y:number, w:number, h:number} | null} */
+  let selNorm = null;   // normalized 0..1 (used to apply to other images)
+
+  // For preview mapping
+  let view = { dx:0, dy:0, dw:0, dh:0, sx:1, sy:1 };
+
+  // Dragging/Editing mode on canvas
+  let dragging = false;
+  let dragStart = {x:0, y:0};
+  /** @type {'new'|'move'|'resize'|null} */
+  let dragKind = null;
+  /** @type {'n'|'s'|'e'|'w'|'ne'|'nw'|'se'|'sw'|null} */
+  let resizeHandle = null;
+
+  // snapshot at drag begin
+  let dragBase = null;
+
+  // ---------- Elements ----------
+  const fileInput = document.getElementById('fileInput');
+  const imgList = document.getElementById('imgList');
+  const countSpan = document.getElementById('countSpan');
+  const clearBtn = document.getElementById('clearBtn');
+
+  const canvas = document.getElementById('preview');
+  const ctx = canvas.getContext('2d');
+
+  const imgInfo = document.getElementById('imgInfo');
+
+  const presetName = document.getElementById('presetName');
+  const presetId = document.getElementById('presetId');
+  const oobPolicy = document.getElementById('oobPolicy');
+
+  const editMode = document.getElementById('editMode');
+  const inX = document.getElementById('inX');
+  const inY = document.getElementById('inY');
+  const inW = document.getElementById('inW');
+  const inH = document.getElementById('inH');
+  const applyBtn = document.getElementById('applyBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const statusLine = document.getElementById('statusLine');
+
+  const savePresetBtn = document.getElementById('savePresetBtn');
+  const loadPresetBtn = document.getElementById('loadPresetBtn');
+  const presetFileInput = document.getElementById('presetFileInput');
+
+  const suffixEl = document.getElementById('suffix');
+  const exportZipBtn = document.getElementById('exportZipBtn');
+
+  const logEl = document.getElementById('log');
+  const dropZone = document.getElementById('dropZone');
+
+  // ---------- Utils ----------
+  const log = (s) => { logEl.textContent = s + (logEl.textContent ? "\n" + logEl.textContent : ""); };
+  const isImageFile = (f) => f && f.type && f.type.startsWith('image/');
+
+  function downloadBlob(blob, filename) {
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function clampRect(x, y, w, h, W, H) {
+    x = Math.max(0, Math.min(W, x));
+    y = Math.max(0, Math.min(H, y));
+    w = Math.max(0, w);
+    h = Math.max(0, h);
+    if (x + w > W) w = Math.max(0, W - x);
+    if (y + h > H) h = Math.max(0, H - y);
+    return {x,y,w,h};
+  }
+
+  function normFromPx(rect, W, H) {
+    let x = rect.x / W, y = rect.y / H, w = rect.w / W, h = rect.h / H;
+    x = Math.max(0, Math.min(1, x));
+    y = Math.max(0, Math.min(1, y));
+    w = Math.max(0, Math.min(1, w));
+    h = Math.max(0, Math.min(1, h));
+    return {x,y,w,h};
+  }
+
+  function pxFromNorm(n, W, H) {
+    const x1 = Math.floor(n.x * W);
+    const y1 = Math.floor(n.y * H);
+    const x2 = Math.ceil((n.x + n.w) * W);
+    const y2 = Math.ceil((n.y + n.h) * H);
+
+    const x = x1;
+    const y = y1;
+    const w = x2 - x1;
+    const h = y2 - y1;
+
+    return {x,y,w,h};
+  }
+
+  function hasActiveImage() {
+    return activeIndex >= 0 && activeIndex < images.length;
+  }
+
+  function activeImage() {
+    return images[activeIndex];
+  }
+
+  // ---------- Canvas sizing ----------
+  function resizeCanvasToCSS() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.floor(r.width * dpr));
+    canvas.height = Math.max(1, Math.floor(r.height * dpr));
+  }
+
+  window.addEventListener('resize', () => {
+    resizeCanvasToCSS();
+    render();
+  });
+
+  // ---------- Rendering ----------
+  function computeView(imgW, imgH) {
+    const cw = canvas.width, ch = canvas.height;
+    const scale = Math.min(cw / imgW, ch / imgH);
+    const dw = Math.floor(imgW * scale);
+    const dh = Math.floor(imgH * scale);
+    const dx = Math.floor((cw - dw) / 2);
+    const dy = Math.floor((ch - dh) / 2);
+    view = { dx, dy, dw, dh, sx: imgW / dw, sy: imgH / dh };
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (!hasActiveImage()) {
+      ctx.fillStyle = "#9a9a9a";
+      ctx.font = `${Math.max(12, Math.floor(canvas.width/60))}px system-ui`;
+      ctx.fillText("No image selected.", 20, 40);
+      return;
+    }
+
+    const it = activeImage();
+    computeView(it.w, it.h);
+
+    ctx.drawImage(it.img, view.dx, view.dy, view.dw, view.dh);
+
+    if (selPx && selPx.w > 1 && selPx.h > 1) {
+      const rx = view.dx + Math.round(selPx.x / view.sx);
+      const ry = view.dy + Math.round(selPx.y / view.sy);
+      const rw = Math.round(selPx.w / view.sx);
+      const rh = Math.round(selPx.h / view.sy);
+
+      ctx.save();
+      ctx.strokeStyle = "#51ffff";
+      ctx.lineWidth = Math.max(2, Math.floor(canvas.width / 400));
+      ctx.strokeRect(rx, ry, rw, rh);
+
+      // handles (corners + mid-edges)
+      const s = Math.max(6, Math.floor(canvas.width / 120)); // handle size
+      ctx.fillStyle = "#51ffff";
+      const pts = [
+        [rx, ry], [rx+rw, ry], [rx, ry+rh], [rx+rw, ry+rh],                 // corners
+        [rx+rw/2, ry], [rx+rw/2, ry+rh], [rx, ry+rh/2], [rx+rw, ry+rh/2]   // mid edges
+      ];
+      for (const [cx,cy] of pts) {
+        ctx.fillRect(Math.round(cx - s/2), Math.round(cy - s/2), s, s);
+      }
+      ctx.restore();
+    }
+  }
+
+  // ---------- Selection mapping ----------
+  function canvasPointToImagePx(cx, cy) {
+    const ix = Math.max(view.dx, Math.min(view.dx + view.dw, cx));
+    const iy = Math.max(view.dy, Math.min(view.dy + view.dh, cy));
+    const x = Math.round((ix - view.dx) * view.sx);
+    const y = Math.round((iy - view.dy) * view.sy);
+    return {x, y};
+  }
+
+  function imagePxToCanvasRect(rpx) {
+    const rx = view.dx + Math.round(rpx.x / view.sx);
+    const ry = view.dy + Math.round(rpx.y / view.sy);
+    const rw = Math.round(rpx.w / view.sx);
+    const rh = Math.round(rpx.h / view.sy);
+    return {rx, ry, rw, rh};
+  }
+
+  function updateStatusAndInputsFromSelection() {
+    if (!hasActiveImage() || !selPx || selPx.w <= 0 || selPx.h <= 0) {
+      statusLine.textContent = "—";
+      setInputsDisabled(true);
+      return;
+    }
+    setInputsDisabled(false);
+
+    const it = activeImage();
+    selNorm = normFromPx(selPx, it.w, it.h);
+
+    statusLine.textContent =
+      `px: x=${selPx.x}, y=${selPx.y}, w=${selPx.w}, h=${selPx.h}  /  norm: x=${selNorm.x.toFixed(6)}, y=${selNorm.y.toFixed(6)}, w=${selNorm.w.toFixed(6)}, h=${selNorm.h.toFixed(6)}`;
+
+    // populate inputs according to edit mode
+    if (editMode.value === "px") {
+      inX.step = "1"; inY.step = "1"; inW.step = "1"; inH.step = "1";
+      inX.value = selPx.x; inY.value = selPx.y; inW.value = selPx.w; inH.value = selPx.h;
+    } else {
+      inX.step = "0.000001"; inY.step = "0.000001"; inW.step = "0.000001"; inH.step = "0.000001";
+      inX.value = selNorm.x.toFixed(6);
+      inY.value = selNorm.y.toFixed(6);
+      inW.value = selNorm.w.toFixed(6);
+      inH.value = selNorm.h.toFixed(6);
+    }
+  }
+
+  function setInputsDisabled(disabled) {
+    inX.disabled = disabled;
+    inY.disabled = disabled;
+    inW.disabled = disabled;
+    inH.disabled = disabled;
+    applyBtn.disabled = disabled;
+    resetBtn.disabled = !hasActiveImage();
+  }
+
+  function applyInputsToSelection() {
+    if (!hasActiveImage()) return;
+    const it = activeImage();
+    const mode = editMode.value;
+
+    if (mode === "px") {
+      const x = Number(inX.value);
+      const y = Number(inY.value);
+      const w = Number(inW.value);
+      const h = Number(inH.value);
+      if (![x,y,w,h].every(Number.isFinite)) return;
+      let r = {x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h)};
+      if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+      selPx = r;
+      selNorm = normFromPx(selPx, it.w, it.h);
+    } else {
+      const x = Number(inX.value);
+      const y = Number(inY.value);
+      const w = Number(inW.value);
+      const h = Number(inH.value);
+      if (![x,y,w,h].every(Number.isFinite)) return;
+      // clamp normalized
+      const n = {
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+        w: Math.max(0, Math.min(1, w)),
+        h: Math.max(0, Math.min(1, h)),
+      };
+      selNorm = n;
+      let r = pxFromNorm(selNorm, it.w, it.h);
+      if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+      selPx = r;
+      selNorm = normFromPx(selPx, it.w, it.h); // recalc to reflect clamp
+    }
+
+    updateStatusAndInputsFromSelection();
+    render();
+  }
+
+  // ---------- Hit testing for handles ----------
+  function getHandleAtCanvasPoint(cx, cy) {
+    if (!selPx || selPx.w <= 0 || selPx.h <= 0) return null;
+
+    const {rx, ry, rw, rh} = imagePxToCanvasRect(selPx);
+    const tol = Math.max(8, Math.floor(canvas.width / 140)); // hit tolerance in canvas px
+
+    const left = rx, right = rx + rw, top = ry, bottom = ry + rh;
+    const midX = rx + rw/2, midY = ry + rh/2;
+
+    const near = (ax, ay) => (Math.abs(cx - ax) <= tol && Math.abs(cy - ay) <= tol);
+
+    // corners
+    if (near(left, top)) return "nw";
+    if (near(right, top)) return "ne";
+    if (near(left, bottom)) return "sw";
+    if (near(right, bottom)) return "se";
+    // edges (midpoints)
+    if (near(midX, top)) return "n";
+    if (near(midX, bottom)) return "s";
+    if (near(left, midY)) return "w";
+    if (near(right, midY)) return "e";
+
+    // inside?
+    if (cx >= left && cx <= right && cy >= top && cy <= bottom) return "inside";
+
+    return null;
+  }
+
+  function setCanvasCursorForHandle(h) {
+    const map = {
+      "inside": "move",
+      "n": "ns-resize",
+      "s": "ns-resize",
+      "e": "ew-resize",
+      "w": "ew-resize",
+      "ne": "nesw-resize",
+      "sw": "nesw-resize",
+      "nw": "nwse-resize",
+      "se": "nwse-resize",
+    };
+    canvas.style.cursor = map[h] || "default";
+  }
+
+  // ---------- Mouse handling ----------
+  function getCanvasEventPos(evt) {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    return {
+      x: Math.round((evt.clientX - r.left) * dpr),
+      y: Math.round((evt.clientY - r.top) * dpr)
+    };
+  }
+
+  function isPointInImageArea(p) {
+    return hasActiveImage() &&
+      p.x >= view.dx && p.x <= view.dx + view.dw &&
+      p.y >= view.dy && p.y <= view.dy + view.dh;
+  }
+
+  canvas.addEventListener('mousemove', (evt) => {
+    if (!hasActiveImage()) return;
+    const p = getCanvasEventPos(evt);
+    if (dragging) return;
+
+    if (!isPointInImageArea(p)) { setCanvasCursorForHandle(null); return; }
+
+    const h = getHandleAtCanvasPoint(p.x, p.y);
+    setCanvasCursorForHandle(h);
+  });
+
+  canvas.addEventListener('mousedown', (evt) => {
+    if (!hasActiveImage()) return;
+    canvas.focus(); // allow arrow keys
+    const p = getCanvasEventPos(evt);
+    if (!isPointInImageArea(p)) return;
+
+    const h = getHandleAtCanvasPoint(p.x, p.y);
+
+    dragging = true;
+    dragStart = p;
+    dragBase = selPx ? {...selPx} : null;
+
+    if (!selPx || h === null || h === undefined) {
+      // new selection
+      dragKind = "new";
+      resizeHandle = null;
+      const a = canvasPointToImagePx(p.x, p.y);
+      selPx = {x: a.x, y: a.y, w: 0, h: 0};
+      updateStatusAndInputsFromSelection();
+      render();
+      return;
+    }
+
+    if (h === "inside") {
+      dragKind = "move";
+      resizeHandle = null;
+      return;
+    }
+
+    // resize
+    dragKind = "resize";
+    resizeHandle = h;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    dragKind = null;
+    resizeHandle = null;
+    dragBase = null;
+    updateStatusAndInputsFromSelection();
+    render();
+  });
+
+  window.addEventListener('mousemove', (evt) => {
+    if (!dragging || !hasActiveImage()) return;
+
+    const p = getCanvasEventPos(evt);
+    const it = activeImage();
+
+    if (dragKind === "new") {
+      const a = canvasPointToImagePx(dragStart.x, dragStart.y);
+      const b = canvasPointToImagePx(p.x, p.y);
+      const x = Math.min(a.x, b.x);
+      const y = Math.min(a.y, b.y);
+      const w = Math.abs(a.x - b.x);
+      const h = Math.abs(a.y - b.y);
+      let r = {x, y, w, h};
+      if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+      selPx = r;
+      updateStatusAndInputsFromSelection();
+      render();
+      return;
+    }
+
+    if (!dragBase || !selPx) return;
+
+    if (dragKind === "move") {
+      const a = canvasPointToImagePx(dragStart.x, dragStart.y);
+      const b = canvasPointToImagePx(p.x, p.y);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+
+      let r = {
+        x: dragBase.x + dx,
+        y: dragBase.y + dy,
+        w: dragBase.w,
+        h: dragBase.h
+      };
+      if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+      selPx = r;
+      updateStatusAndInputsFromSelection();
+      render();
+      return;
+    }
+
+    if (dragKind === "resize") {
+      const a = canvasPointToImagePx(dragStart.x, dragStart.y);
+      const b = canvasPointToImagePx(p.x, p.y);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+
+      // Convert dragBase into edges
+      let left = dragBase.x;
+      let top = dragBase.y;
+      let right = dragBase.x + dragBase.w;
+      let bottom = dragBase.y + dragBase.h;
+
+      // Apply deltas to edges based on handle
+      const h = resizeHandle;
+      if (h === "n" || h === "ne" || h === "nw") top += dy;
+      if (h === "s" || h === "se" || h === "sw") bottom += dy;
+      if (h === "w" || h === "nw" || h === "sw") left += dx;
+      if (h === "e" || h === "ne" || h === "se") right += dx;
+
+      // Normalize edges
+      const x1 = Math.min(left, right);
+      const x2 = Math.max(left, right);
+      const y1 = Math.min(top, bottom);
+      const y2 = Math.max(top, bottom);
+
+      let r = {x: Math.round(x1), y: Math.round(y1), w: Math.round(x2 - x1), h: Math.round(y2 - y1)};
+      if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+
+      selPx = r;
+      updateStatusAndInputsFromSelection();
+      render();
+      return;
+    }
+  }, {passive:true});
+
+  // ---------- Keyboard nudge ----------
+  canvas.addEventListener('keydown', (e) => {
+    if (!hasActiveImage() || !selPx) return;
+
+    const step = e.shiftKey ? 10 : 1;
+    let dx = 0, dy = 0;
+    if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowUp") dy = -step;
+    else if (e.key === "ArrowDown") dy = step;
+    else return;
+
+    e.preventDefault();
+
+    const it = activeImage();
+    let r = {x: selPx.x + dx, y: selPx.y + dy, w: selPx.w, h: selPx.h};
+    if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+    selPx = r;
+    updateStatusAndInputsFromSelection();
+    render();
+  });
+
+  // ---------- Image loading ----------
+  async function loadFiles(fileList) {
+  const files = Array.from(fileList).filter(isImageFile);
+  if (!files.length) return;
+
+  const tasks = files.map(async (f) => {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+
+    try {
+      await img.decode();
+      images.push({file: f, name: f.name, url, img, w: img.naturalWidth, h: img.naturalHeight});
+    } catch (e) {
+      URL.revokeObjectURL(url);
+      log(`Decode failed: ${f.name}`);
+    }
+  });
+
+  await Promise.allSettled(tasks);
+
+  rebuildList();
+  if (activeIndex === -1 && images.length) setActive(0);
+  log(`Loaded ${files.length} images.`);
+}
+
+  function rebuildList() {
+    imgList.innerHTML = "";
+    images.forEach((it, idx) => {
+      const li = document.createElement('li');
+      li.textContent = it.name;
+      li.title = `${it.w} x ${it.h}`;
+      if (idx === activeIndex) li.classList.add('active');
+      li.addEventListener('click', () => setActive(idx));
+      imgList.appendChild(li);
+    });
+    countSpan.textContent = String(images.length);
+    setInputsDisabled(!hasActiveImage() || !selPx);
+  }
+
+  function setActive(idx) {
+    activeIndex = idx;
+    rebuildList();
+    const it = activeImage();
+    imgInfo.textContent = `${it.name} (${it.w} x ${it.h})`;
+
+    // If normalized selection exists, map it to new active image for display
+    if (selNorm) {
+      selPx = pxFromNorm(selNorm, it.w, it.h);
+      if (oobPolicy.value === "clamp") selPx = clampRect(selPx.x, selPx.y, selPx.w, selPx.h, it.w, it.h);
+      selNorm = normFromPx(selPx, it.w, it.h); // reflect clamp
+    } else {
+      // default full
+      selPx = {x:0, y:0, w:it.w, h:it.h};
+      selNorm = normFromPx(selPx, it.w, it.h);
+    }
+
+    updateStatusAndInputsFromSelection();
+    resizeCanvasToCSS();
+    render();
+  }
+
+  fileInput.addEventListener('change', async (e) => {
+    await loadFiles(e.target.files);
+    fileInput.value = "";
+  });
+
+  clearBtn.addEventListener('click', () => {
+    images.forEach(it => URL.revokeObjectURL(it.url));
+    images = [];
+    activeIndex = -1;
+    selPx = null;
+    selNorm = null;
+    rebuildList();
+    imgInfo.textContent = "No image selected.";
+    statusLine.textContent = "—";
+    resizeCanvasToCSS();
+    render();
+    log("Cleared.");
+  });
+
+  // Drag & drop
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = "#51ffff"; });
+  dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = "#555"; });
+  dropZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dropZone.style.borderColor = "#555";
+    if (e.dataTransfer?.files) await loadFiles(e.dataTransfer.files);
+  });
+
+  // ---------- Numeric editing ----------
+  editMode.addEventListener('change', () => {
+    updateStatusAndInputsFromSelection();
+  });
+
+  applyBtn.addEventListener('click', () => applyInputsToSelection());
+
+  // EnterキーでApply
+  for (const el of [inX, inY, inW, inH]) {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyInputsToSelection();
+      }
+    });
+  }
+
+  resetBtn.addEventListener('click', () => {
+    if (!hasActiveImage()) return;
+    const it = activeImage();
+    selPx = {x:0, y:0, w:it.w, h:it.h};
+    selNorm = normFromPx(selPx, it.w, it.h);
+    updateStatusAndInputsFromSelection();
+    render();
+  });
+
+  // ---------- Preset JSON ----------
+  function currentPresetObject() {
+    if (!hasActiveImage() || !selPx) return null;
+    const it = activeImage();
+    const n = normFromPx(selPx, it.w, it.h);
+    const now = new Date().toISOString();
+    return {
+      version: 1,
+      presets: [{
+        id: (presetId.value || "preset").trim(),
+        name: (presetName.value || "Preset").trim(),
+        coord: { space: "normalized", x: n.x, y: n.y, w: n.w, h: n.h },
+        policy: { out_of_bounds: oobPolicy.value, respect_exif_orientation: true },
+        created_at: now
+      }]
+    };
+  }
+
+  savePresetBtn.addEventListener('click', () => {
+    const obj = currentPresetObject();
+    if (!obj) { alert("先に画像を読み込み、矩形を設定してください。"); return; }
+    const blob = new Blob([JSON.stringify(obj, null, 2)], {type: "application/json"});
+    downloadBlob(blob, "preset.json");
+    log("Preset saved as preset.json");
+  });
+
+  loadPresetBtn.addEventListener('click', () => presetFileInput.click());
+
+  presetFileInput.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    presetFileInput.value = "";
+    if (!f) return;
+
+    try {
+      const txt = await f.text();
+      const obj = JSON.parse(txt);
+      const p = obj?.presets?.[0];
+      if (!p || p?.coord?.space !== "normalized") throw new Error("Invalid preset JSON.");
+      presetName.value = p.name ?? "Preset";
+      presetId.value = p.id ?? "preset";
+      oobPolicy.value = p?.policy?.out_of_bounds ?? "clamp";
+
+      selNorm = {x: +p.coord.x, y: +p.coord.y, w: +p.coord.w, h: +p.coord.h};
+
+      if (hasActiveImage()) {
+        const it = activeImage();
+        selPx = pxFromNorm(selNorm, it.w, it.h);
+        if (oobPolicy.value === "clamp") selPx = clampRect(selPx.x, selPx.y, selPx.w, selPx.h, it.w, it.h);
+        selNorm = normFromPx(selPx, it.w, it.h);
+      }
+
+      updateStatusAndInputsFromSelection();
+      render();
+      log("Preset loaded.");
+    } catch (err) {
+      console.error(err);
+      alert("プリセットの読み込みに失敗しました。JSON形式を確認してください。");
+    }
+  });
+
+  // ---------- Export (ZIP) ----------
+  async function cropToBlob(imgEl, rectPx, mime = "image/png", quality = 0.92) {
+    const oc = document.createElement('canvas');
+    oc.width = rectPx.w;
+    oc.height = rectPx.h;
+    const octx = oc.getContext('2d');
+    octx.drawImage(imgEl, rectPx.x, rectPx.y, rectPx.w, rectPx.h, 0, 0, rectPx.w, rectPx.h);
+    return await new Promise((resolve) => oc.toBlob(resolve, mime, quality));
+  }
+
+  exportZipBtn.addEventListener('click', async () => {
+    if (!images.length) { alert("画像を追加してください。"); return; }
+    if (!selNorm && hasActiveImage() && selPx) {
+      const it = activeImage();
+      selNorm = normFromPx(selPx, it.w, it.h);
+    }
+    if (!selNorm) { alert("矩形選択またはプリセット読み込みをしてください。"); return; }
+
+    exportZipBtn.disabled = true;
+    try {
+      const zip = new JSZip();
+      const suf = (suffixEl.value || "_crop").trim();
+
+      let ok = 0, ng = 0;
+
+      for (const it of images) {
+        let r = pxFromNorm(selNorm, it.w, it.h);
+        if (oobPolicy.value === "clamp") r = clampRect(r.x, r.y, r.w, r.h, it.w, it.h);
+        if (r.w <= 0 || r.h <= 0) { ng++; log(`Skip (empty rect): ${it.name}`); continue; }
+
+        const lower = it.name.toLowerCase();
+        let mime = "image/png";
+        let ext = ".png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { mime = "image/jpeg"; ext = lower.endsWith(".jpeg") ? ".jpeg" : ".jpg"; }
+        else if (lower.endsWith(".webp")) { mime = "image/webp"; ext = ".webp"; }
+        else if (lower.endsWith(".png")) { mime = "image/png"; ext = ".png"; }
+
+        const base = it.name.replace(/\.[^/.]+$/, "");
+        const outName = `${base}${suf}${ext}`;
+
+        const blob = await cropToBlob(it.img, r, mime, 0.92);
+        if (!blob) { ng++; log(`Failed to crop: ${it.name}`); continue; }
+        zip.file(outName, blob);
+        ok++;
+      }
+
+      const presetObj = currentPresetObject();
+      if (presetObj) zip.file("preset.json", JSON.stringify(presetObj, null, 2));
+
+      const zipBlob = await zip.generateAsync({type: "blob"});
+      downloadBlob(zipBlob, "cropped_images.zip");
+      log(`Exported ZIP: ok=${ok}, ng=${ng}`);
+    } catch (err) {
+      console.error(err);
+      alert("ZIP出力に失敗しました。コンソールを確認してください。");
+    } finally {
+      exportZipBtn.disabled = false;
+    }
+  });
+
+  // ---------- Init ----------
+  resizeCanvasToCSS();
+  render();
+  setInputsDisabled(true);
+})();
+</script>
+</body>
+</html>
